@@ -1,0 +1,14 @@
+{
+    "hwtools": {
+        "context_name": "HW Tools",
+        "menu_name": {
+            "appmenu.hwtools": {
+                "en": "HW Tools",
+                "en-tts": "HW Tools",
+                "fr": "HW Tools",
+                "ja": "HW Tools",
+                "zh": "HW Tools"
+            }
+        }
+    }
+}
