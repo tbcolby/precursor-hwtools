@@ -1,292 +1,95 @@
 # HW Tools
 
-**A stethoscope for an open-source heart.**
+**A stethoscope for an open-source heart.** Hardware readouts for the [Precursor](https://precursor.dev) handheld: battery, embedded controller (EC), SoC, ADC rails, the two readable GPIO pins, and the UART mux.
 
-```
-"You can't trust what you can't measure."
-```
+Precursor is open hardware, so you can audit the schematic. Reading what it is doing right now is the runtime half of that: this app shows measurements, not intentions.
 
----
+**It reads by default and writes only when you say so.** The System tab and the GPIO tab only read. The two things that can change hardware (GPIO pin direction, UART routing) each ask first, say what the consequence is, and are put back when you leave the app or switch to another one. Nothing is written when the app starts, on a timer, or from stored settings.
 
-## What This Is
+Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet. In Renode the COM service stubs most readings, so the numbers there are placeholders; the app is only meaningful on a real device.
 
-HW Tools is a hardware diagnostic utility for the [Precursor](https://precursor.dev) platform running Xous OS. It combines a System Monitor, GPIO Tester, and UART Monitor into a single tabbed application that gives you real-time visibility into what your hardware is actually doing. Battery voltage, charge current, die temperature, GPIO pin states, serial traffic -- all live, all on-device, no external tools required.
+## Tabs
 
-This is not a benchmark. It is not a stress test. It is an instrument panel for a machine whose blueprints are public but whose runtime behavior is opaque without something to observe it. HW Tools turns the invisible into the legible.
+### System (read-only)
 
----
+Refreshed every 2 seconds while the app is in front (nothing ticks in the background).
 
-## Why This Project
+| Section | Shows |
+|---|---|
+| Battery | voltage, charge % with a bar (clamped to 100), current (signed, charging/discharging), remaining mAh |
+| System | EC uptime, EC git revision, EC firmware version, SoC version, SoC DNA |
+| ADC / sensors | VBUS, die temperature, VccInt, VccAux, accelerometer X Y Z |
 
-bunnie Huang built Precursor so you could audit the hardware. The schematics are open. The FPGA gateware is open. The bootloader, the kernel, the operating system -- all open, all auditable. His book [*The Hardware Hacker*](https://www.penguinrandomhouse.com/books/534773/the-hardware-hacker-by-andrew-bunnie-huang/) makes the case that open hardware is a prerequisite for trust: if you cannot inspect the system, you cannot know what it is doing.
+The SoC DNA is a unique device identifier, so it is masked (`************cdef`) until you press `d`. EC and SoC version values and the DNA do not change while the app runs: they are read once and again on `r`, not every 2 seconds.
 
-But open hardware means nothing if you cannot observe it running.
+Temperature and accelerometer values are raw conversions, not calibrated.
 
-Schematics tell you what the hardware *should* do. Firmware tells you what the software *intends* to do. Only measurement tells you what the system *is* doing. HW Tools extends the audit principle from design-time to runtime. You can read the schematic for the battery charge controller, but can you see the charge current right now? You can review the GPIO pin mux logic in the FPGA source, but can you confirm which pins are actually asserting? You can trace the UART path through the kernel, but can you see what bytes are crossing the wire?
+### GPIO (read-only until you confirm)
 
-Open hardware demands open diagnostics. HW Tools is Precursor's instrument cluster -- the runtime half of the trust equation.
+Shows the 8 battery-compartment GPIO pins. Only pins 2 and 5 can be read (ADC); their level is inferred at 1.5 V from the same conversion shown next to it. **The voltage scale (3.3 V full scale) is not verified against the board's dividers.** The other pins cannot be read through the current `llio` API, and the output level cannot be set at all (`llio` has no wrapper for the data-out register), so the old Out column and toggle keys are gone.
 
----
+The one thing you can do is switch a pin to output:
 
-## Why Precursor
+1. Select a pin (`0`-`7` or Up/Down). This only moves the cursor.
+2. Press `o`. A confirmation says what will happen: the pin drives whatever level the SoC has latched (low after reset), and anything wired to it that drives high will fight it.
+3. Press Enter to write the direction. Backspace cancels.
 
-Precursor's constraints shaped this app in ways that matter.
+`i` returns a pin this app made an output back to input at once (no confirmation: it is the safe direction). When you leave the app or it goes to the background, every pin goes back to input. Directions are never saved or restored.
 
-The **COM service** mediates all communication with the embedded controller (EC), which owns the battery gas gauge, power management, and sensor subsystems. There is no direct register access from the SoC -- every measurement is an IPC round-trip through the COM server, which polls the EC over an internal SPI bus. The telemetry refresh rate is bounded by this pipeline, not by display speed.
+### UART mux (read-only until you confirm)
 
-The **llio API** exposes GPIO direction control but not output data registers directly. Setting a pin to output mode is straightforward; driving a specific logic level requires working within the API's current surface. The GPIO tester maps what is possible today and documents what is not yet exposed.
+The old "UART monitor" captured nothing (its log held one placeholder line and its TX box only wrote to the app log), so it is now just what it always really was: a selector for where the serial port is routed. It does not capture or send serial data.
 
-**Renode versus real hardware** creates a persistent gap. The emulator faithfully models the SoC and can run the app, but COM service responses for battery data, sensor readings, and ADC values are either stubbed or absent. HW Tools is most useful on real Precursor hardware, where the measurements correspond to physical reality. In Renode, the UI renders but the numbers are placeholders.
+`k` Kernel, `l` Log, `a` Application, each with a confirmation. The `llio` service ties this to the CPU's idle: Kernel and Application **disable WFI** so the console works (the battery drains faster and the console goes to the debug connector); Log **re-enables WFI**, which upstream warns is unsafe if timing-critical work such as SPI NOR flashing is under way. The app does not know which mux is current until you set one, and says so. When you leave or switch away, Kernel/Application is set back to Log. The mux is never saved or restored from storage.
 
-These are not complaints. They are the boundaries of the system, and boundaries are what make engineering possible.
+## Keys
 
----
-
-## How It Works
-
-### Tab 1: System Monitor
-
-Real-time hardware telemetry and system information, refreshed every 2 seconds via a pump thread:
-
-| Category | Data Points |
-|----------|-------------|
-| **Battery** | Voltage, charge %, current draw, remaining capacity |
-| **Charging** | Status indicator with visual progress bar |
-| **EC Info** | Uptime, git revision, firmware version |
-| **SoC Info** | Git revision, unique DNA identifier |
-| **ADC** | VBUS voltage, die temperature, VccInt, VccAux |
-| **Sensors** | Gyroscope/accelerometer X/Y/Z values |
-
-**Keyboard:**
+The `∴` menu key belongs to the OS and is not used.
 
 | Key | Action |
-|-----|--------|
-| `r` | Force refresh all stats |
+|---|---|
+| F1 / F2 / F3 | System / GPIO / UART mux tab |
+| Left / Right | previous / next tab |
+| Backspace, F4 or `q` | quit (puts GPIO and UART back first); on a confirmation, Backspace or F4 cancels instead |
+| System: `r` or Enter | refresh everything |
+| System: `d` | show or mask the SoC DNA |
+| GPIO: `0`-`7`, Up/Down | select a pin (never changes it) |
+| GPIO: `o` / `i` | request output (confirmation) / back to input |
+| UART: `k` / `l` / `a` | request Kernel / Log / Application (confirmation) |
+| Confirmation: Enter | do it; any other key is ignored, Backspace or F4 cancels |
 
-### Tab 2: GPIO Tester
+## Storage
 
-Monitor and control the 8 GPIO pins exposed in the battery compartment:
+Dictionary `hwtools`, key `settings`: a versioned JSON record `{ "version": 1, "last_tab": n }`. It is written only when you changed tab, when the app goes to the background or you leave, by replacing the key in its own basis, and is reloaded when the set of open PDDB bases changes. A record that can't be read or is from a newer version is left alone. The 0.1 binary `hwtools.settings` record (which never loaded correctly) is ignored, and no hardware state is stored.
 
-| Pin | ADC | Description |
-|-----|-----|-------------|
-| 0 | No | General purpose I/O |
-| 1 | No | General purpose I/O |
-| 2 | **Yes** | ADC capable -- voltage measurement |
-| 3 | No | General purpose I/O |
-| 4 | No | General purpose I/O |
-| 5 | **Yes** | ADC capable -- voltage measurement |
-| 6 | No | General purpose I/O |
-| 7 | No | General purpose I/O |
+## What changed from 0.1
 
-Features:
-- Direction control (input/output) for all 8 pins
-- Analog voltage measurement for pins 2 and 5
-- Visual selection cursor and pin state display
-- Settings persistence across sessions
+- Quit left the app running with a dead refresh thread; it now leaves through the OS, saves and restores the hardware.
+- Settings never loaded (9 bytes written, 10 required) and the 0.1 save didn't compile; now a versioned record, dirty-only.
+- The UART mux was written at launch (clearing the WFI override) and the GPIO direction was rewritten every 2 seconds, and both were restored from storage; both now need a confirmation and are reverted.
+- Digits `1`/`2`/`3` switched tabs instead of selecting pins; tabs are F1-F3 and arrows.
+- The screen only redrew on the next 2-second tick after a key; it now redraws after every key.
+- Static values are no longer re-read every refresh (about 12 IPC calls each time before).
+- The fake UART monitor and the output toggle that wrote nothing are removed. The DNA is masked, the GPIO threshold matches the displayed voltage, and percent is clamped.
+- Chat registration (which reserves an input line) is now a framebuffer app.
 
-**Keyboard:**
+## Layout
 
-| Key | Action |
-|-----|--------|
-| `0`-`7` | Toggle GPIO pin (or select and set to output) |
-| `i` | Set selected pin to input mode |
-| `o` | Set selected pin to output mode |
-| `↑` / `↓` | Select pin (cursor) |
-| `Space` | Toggle selected output pin |
-| `a` | Show ADC value (pins 2 and 5 only) |
+- `core/` (`hwtools-core`): `app.rs` (keys to hardware-write effects, confirmations, restore), `convert.rs` (readout text), `settings.rs`. No Xous dependencies; 30 host tests, including that no key sequence writes without a confirmation.
+- `src/hw.rs`: the only file that calls `com` and `llio`; `src/app.rs` performs effects and draws; `src/main.rs` routes messages and runs the refresh pump (stopped in the background).
+- `manifest-fragment.json`: the `hwtools` entry for `apps/manifest.json`. `capture.py`: Renode sequence (unrun; it cancels every confirmation).
 
-### Tab 3: UART Monitor
+## Not yet possible
 
-Serial interface monitoring and control:
+GPIO output levels and reading the other six pins (need `llio` wrappers for the data registers), serial capture and TX (needs kernel support).
 
-- **Mux Selector**: Switch between Kernel, Log, and Application UARTs
-- **Traffic Log**: Timestamped message display with scroll support
-- **TX Input**: Text input field for sending data
-- **Pause/Resume**: Control log capture
+## Build
 
-**Keyboard:**
-
-| Key | Action |
-|-----|--------|
-| `c` | Clear log buffer |
-| `p` | Pause/Resume capture |
-| `m` | Cycle UART mux (Kernel, Log, App) |
-| `↑` / `↓` | Scroll log |
-| `Enter` | Send TX buffer |
-| `Backspace` | Delete character |
-| *Type* | Add characters to TX buffer |
-
-### Global Keys
-
-| Key | Action |
-|-----|--------|
-| `1` / `2` / `3` | Switch to tab 1/2/3 |
-| `←` / `→` | Previous/Next tab |
-| `q` | Quit application |
-
----
-
-## Technical Architecture
-
+```bash
+xous-dev-toolkit/bin/integrate --xous-root ~/xous-core --grade precursor-hwtools
+cd precursor-hwtools/core && cargo test
 ```
-apps/hwtools/
-├── Cargo.toml       # Dependencies: xous, gam, llio, com, pddb, ticktimer
-└── src/
-    ├── main.rs      # Entry point, pump thread, event loop, focus management
-    ├── app.rs       # Tab state machine, rendering dispatch, key routing
-    ├── system_tab.rs # COM/llio telemetry queries, system info display
-    ├── gpio_tab.rs  # GPIO direction/state control, ADC readout
-    ├── uart_tab.rs  # UART mux switching, RX log buffer, TX input
-    ├── storage.rs   # PDDB settings persistence (binary format)
-    └── ui.rs        # Shared drawing helpers, screen clear
-```
-
-### Design Decisions
-
-**Chat UX** (`UxType::Chat`): Uses the standard managed canvas rather than raw framebuffer. Text-heavy diagnostic output benefits from the GAM's text rendering pipeline. Tab headers use rounded rectangles with inverted text for the active tab.
-
-**Pump thread pattern**: A dedicated thread sends blocking scalar messages to the main loop at 2-second intervals, triggering telemetry refresh. The main loop acknowledges each pump, providing natural backpressure. The pump thread is paused when the app goes to background and resumed on foreground -- no wasted cycles reading hardware that nobody is watching.
-
-**Tab state machine**: Three tabs (`System`, `Gpio`, `Uart`) with a simple enum-based state machine. Each tab module owns its own data, drawing, and key handling. The `app.rs` coordinator dispatches to the active tab and manages transitions. Tab switching triggers a full redraw; periodic refreshes only redraw the content area.
-
-**Binary settings format**: Rather than JSON or any text serialization, settings are stored as a compact 9-byte binary blob: `[last_tab, gpio_directions, gpio_outputs, uart_mux, auto_refresh, refresh_interval_ms(4)]`. This minimizes PDDB overhead and parse complexity.
-
-### Hardware Specifications
-
-**UART Mux Modes:**
-
-| Mode | Baud | Description |
-|------|------|-------------|
-| Kernel | 115200 | Debug output from kernel |
-| Log | 115200 | Log server output (default) |
-| Application | 115200 | Application UART (power-sensitive) |
-
-**ADC Specifications:**
-
-| Channel | Range | Resolution |
-|---------|-------|------------|
-| VBUS | 0-5V | 12-bit |
-| Temperature | ~0-100C | Approximate |
-| VccInt | 0-3V | 12-bit |
-| VccAux | 0-3V | 12-bit |
-| GPIO 2/5 | 0-3.3V | 12-bit |
-
-### PDDB Storage Layout
-
-All settings stored under dictionary `hwtools.settings`, key `config`:
-
-| Field | Byte Offset | Size | Persistence |
-|-------|-------------|------|-------------|
-| `last_tab` | 0 | 1 byte | Per session |
-| `gpio_directions` | 1 | 1 byte (bitmask) | Across sessions |
-| `gpio_outputs` | 2 | 1 byte (bitmask) | Across sessions |
-| `uart_mux` | 3 | 1 byte | Across sessions |
-| `auto_refresh` | 4 | 1 byte (bool) | Across sessions |
-| `refresh_interval_ms` | 5-8 | 4 bytes (u32 LE) | Across sessions |
-
-Total footprint: 9 bytes.
-
-### Known Limitations
-
-| Feature | Status | Notes |
-|---------|--------|-------|
-| GPIO Output | Direction only | `gpio_data_out()` not exposed in llio API |
-| GPIO Input | Pins 2 and 5 only | Other pins require direct register access |
-| UART RX | Placeholder | Bidirectional serial requires kernel support |
-| Temperature | Approximate | Raw ADC conversion, not calibrated |
-| Gyroscope | Raw values | Accelerometer readings, not calibrated |
-
----
-
-## Building
-
-HW Tools is a Xous app. It builds as part of the [xous-core](https://github.com/betrusted-io/xous-core) workspace.
-
-### Integration
-
-1. Clone into xous-core:
-   ```bash
-   cd xous-core/apps
-   git clone https://github.com/tbcolby/precursor-hwtools.git hwtools
-   ```
-
-2. Add to workspace `Cargo.toml`:
-   ```toml
-   "apps/hwtools",
-   ```
-
-3. Add to `apps/manifest.json`:
-   ```json
-   "hwtools": {
-       "context_name": "HW Tools",
-       "menu_name": {
-           "appmenu.hwtools": {
-               "en": "HW Tools",
-               "en-tts": "Hardware Tools"
-           }
-       }
-   }
-   ```
-
-4. Build for Renode emulator:
-   ```bash
-   cargo xtask renode-image hwtools
-   ```
-
-5. Build for hardware:
-   ```bash
-   cargo xtask app-image hwtools
-   ```
-
-6. Build with XIP (execute-in-place, saves RAM):
-   ```bash
-   cargo xtask app-image-xip hwtools
-   ```
-
-After flashing, the app appears in **Menu -> Switch to App -> HW Tools**.
-
-### Dependencies
-
-```toml
-[dependencies]
-xous = "0.9.69"
-xous-ipc = "0.10.9"
-gam = { path = "../../services/gam" }
-llio = { path = "../../services/llio" }
-com = { path = "../../services/com" }
-pddb = { path = "../../services/pddb" }
-ticktimer-server = { package = "xous-api-ticktimer", version = "0.9.68" }
-log-server = { package = "xous-api-log", version = "0.1.68" }
-xous-names = { package = "xous-api-names", version = "0.9.70" }
-xous-semver = "0.1.5"
-num-derive = { version = "0.4.2", default-features = false }
-num-traits = { version = "0.2.14", default-features = false }
-log = "0.4.14"
-```
-
----
-
-## Screenshots
-
-Screenshots will be added after Renode capture.
-
----
-
-## Development
----
-
-This app was developed using the methodology described in [xous-dev-toolkit](https://github.com/tbcolby/xous-dev-toolkit) -- an LLM-assisted approach to Precursor app development on macOS ARM64.
 
 ## Author
----
 
-Made by Tyler Colby -- [Colby's Data Movers, LLC](https://colbysdatamovers.com)
-
-Contact: [tyler@colbysdatamovers.com](mailto:tyler@colbysdatamovers.com) | [GitHub Issues](https://github.com/tbcolby/precursor-hwtools/issues)
-
-## License
----
-
-Licensed under the Apache License, Version 2.0.
-
-See [LICENSE](LICENSE) for the full text.
+Made by Tyler Colby, [Colby's Data Movers, LLC](https://colbysdatamovers.com). Licensed under the Apache License 2.0; see [LICENSE](LICENSE).
