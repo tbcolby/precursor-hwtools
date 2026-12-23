@@ -9,10 +9,12 @@
 
 pub mod app;
 pub mod convert;
+pub mod history;
 pub mod settings;
 
 pub use app::{Confirm, Effect, HwApp, Mux, Tab};
 pub use convert::Snapshot;
+pub use history::History;
 pub use settings::Settings;
 
 #[cfg(test)]

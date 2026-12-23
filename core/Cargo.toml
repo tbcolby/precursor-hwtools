@@ -1,6 +1,6 @@
 [package]
 name = "hwtools-core"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "Hardware readout formatting, settings and the confirm-before-write state machine for HW Tools: no Xous dependencies, unit-tested on the host"
 license = "Apache-2.0"

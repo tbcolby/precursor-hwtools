@@ -5,7 +5,8 @@ use crate::hw::Hw;
 use gam::menu::Point;
 use gam::GlyphStyle;
 use hwtools_core::convert::{bar_fill, gpio_level, gpio_mv, system_sections, volts};
-use hwtools_core::{Effect, HwApp, Settings, Snapshot, Tab};
+use hwtools_core::history::Trace;
+use hwtools_core::{Effect, History, HwApp, Settings, Snapshot, Tab};
 use precursor_appkit::screen::Screen;
 use precursor_appkit::store::Store;
 
@@ -15,6 +16,8 @@ pub use precursor_appkit::keys::Key;
 pub const DICT: &str = "hwtools";
 const SETTINGS_KEY: &str = "settings";
 const MARGIN: isize = 8;
+/// Where the columns of the pin table begin.
+const COLUMNS: [isize; 4] = [20, 70, 160, 220];
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
@@ -28,14 +31,15 @@ pub struct App {
     hw: Hw,
     core: HwApp,
     snap: Snapshot,
+    history: History,
 }
 
 impl App {
     pub fn new(xns: &xous_names::XousNames, screen: Screen, store: Store) -> Self {
-        let mut app = Self { screen, store, hw: Hw::new(xns), core: HwApp::new(Settings::default()), snap: Snapshot::default() };
+        let mut app = Self { screen, store, hw: Hw::new(xns), core: HwApp::new(Settings::default()), snap: Snapshot::default(), history: History::default() };
         app.reload();
         app.hw.read_static(&mut app.snap);
-        app.refresh();
+        app.sample();
         app
     }
 
@@ -64,14 +68,23 @@ impl App {
     /// Refresh the readings the visible tab shows. Reads only.
     fn refresh(&mut self) {
         match self.core.tab {
-            Tab::System => self.hw.read_system(&mut self.snap),
+            Tab::System | Tab::Trends => self.hw.read_system(&mut self.snap),
             Tab::Gpio => self.hw.read_gpio(&mut self.snap),
             Tab::Uart => {}
         }
     }
 
+    /// One reading for the trends, whichever tab is open. Reads only.
+    fn sample(&mut self) {
+        self.hw.read_system(&mut self.snap);
+        self.history.push(&self.snap);
+        if self.core.tab == Tab::Gpio {
+            self.hw.read_gpio(&mut self.snap);
+        }
+    }
+
     pub fn on_tick(&mut self) {
-        self.refresh();
+        self.sample();
         self.draw();
     }
 
@@ -83,6 +96,7 @@ impl App {
 
     /// Going to the background (or leaving): put the hardware back and save settings if they changed.
     pub fn on_background(&mut self) {
+        self.history.pause();
         let fx = self.core.on_background();
         self.apply(fx);
         self.save();
@@ -149,6 +163,7 @@ impl App {
         } else {
             match self.core.tab {
                 Tab::System => "←→ tab · r refresh · d show DNA · F4 quit",
+                Tab::Trends => "←→ tab · F4 quit",
                 Tab::Gpio => "←→ tab · ↑↓ pin · o output... · i input · F4 quit",
                 Tab::Uart => "←→ tab · k kernel · l log · a app · F4 quit",
             }
@@ -169,7 +184,8 @@ impl App {
         } else {
             match self.core.tab {
                 Tab::System => self.draw_system(top),
-                Tab::Gpio => self.draw_gpio(top),
+                Tab::Trends => self.draw_trends(top, bottom),
+                Tab::Gpio => self.draw_gpio(top, bottom),
                 Tab::Uart => self.draw_uart(top, bottom),
             }
         }
@@ -214,11 +230,43 @@ impl App {
         }
     }
 
-    fn draw_gpio(&self, top: isize) {
+    /// The last five minutes, newest at the right.
+    fn draw_trends(&self, top: isize, bottom: isize) {
+        let s = &self.screen;
+        let w = s.size().x - 2 * MARGIN;
+        let small = s.line_height(GlyphStyle::Small);
+        let bold = s.line_height(GlyphStyle::Bold);
+        let y0 = s.para(top, bottom, GlyphStyle::Regular, &self.history.time_left(&self.snap)) + 6;
+        let each = (bottom - y0) / 3;
+        for (i, t) in Trace::ALL.into_iter().enumerate() {
+            let y = y0 + i as isize * each;
+            let now = self.history.trace(t).flatten().last();
+            s.text_in(Point::new(MARGIN, y), Point::new(MARGIN + w / 2, y + bold), GlyphStyle::Bold, t.label());
+            let value = now.map_or("N/A".into(), |v| format!("{v} {}", t.unit()));
+            s.text_right(Point::new(MARGIN + w, y), (w / 2) as u16, GlyphStyle::Bold, &value);
+            let (a, b) = (Point::new(MARGIN, y + bold + 2), Point::new(MARGIN + w, y + each - small - 8));
+            s.frame(a, b, 1);
+            let (gw, gh) = ((b.x - a.x - 4) as i32, (b.y - a.y - 8) as i32);
+            let (ox, oy) = (a.x as i32 + 2, a.y as i32 + 4);
+            let segs = self.history.segments(t, gw, gh);
+            // Drawn twice, a pixel apart, so the line is two pixels thick.
+            let thick = segs.iter().flat_map(|(p, q)| [0, 1].map(|d| ((ox + p.0, oy + p.1 + d), (ox + q.0, oy + q.1 + d))));
+            s.lines(thick, ((a.x as i32, a.y as i32), (b.x as i32, b.y as i32)), 1);
+            let note = match self.history.range(t) {
+                Some((lo, hi)) => format!("5 min ago to now. Lowest {lo}, highest {hi} {}", t.unit()),
+                None => "No readings".into(),
+            };
+            s.text_in(Point::new(MARGIN, b.y + 2), Point::new(MARGIN + w, b.y + 2 + small), GlyphStyle::Small, &note);
+        }
+    }
+
+    fn draw_gpio(&self, top: isize, bottom: isize) {
         let w = self.screen.size().x;
         let h = self.screen.line_height(GlyphStyle::Monospace) + 2;
         let mut y = self.screen.para(top, top + 40, GlyphStyle::Small, "Read-only until you press o and confirm. Pins 2 and 5 can be read (ADC).");
-        self.screen.text_in(Point::new(MARGIN, y), Point::new(w - MARGIN, y + h), GlyphStyle::Monospace, "  pin dir   level ADC");
+        for (x, name) in COLUMNS.into_iter().zip(["pin", "direction", "level", "volts"]) {
+            self.screen.text_in(Point::new(x, y + 2), Point::new(x + 70, y + h), GlyphStyle::Small, name);
+        }
         y += h;
         for pin in 0..8u8 {
             let out = self.core.out_mask >> pin & 1 == 1;
@@ -232,9 +280,10 @@ impl App {
                 (2 | 5, None) => ("?".into(), "N/A".into()),
                 _ => ("-".into(), "-".into()),
             };
-            let marker = if pin == self.core.selected_pin { ">" } else { " " };
-            let text = format!("{marker} {pin}   {}   {level}     {adc}", if out { "OUT" } else { "in " });
-            self.screen.text_in(Point::new(MARGIN, y), Point::new(w - MARGIN, y + h), GlyphStyle::Monospace, &text);
+            // The font's spaces are narrower than its letters, so each column has its own place.
+            for (x, cell) in COLUMNS.into_iter().zip([pin.to_string(), if out { "OUT" } else { "in" }.into(), level, adc]) {
+                self.screen.text_in(Point::new(x, y), Point::new(x + 70, y + h), GlyphStyle::Monospace, &cell);
+            }
             if pin == self.core.selected_pin {
                 self.screen.frame(Point::new(MARGIN - 2, y - 1), Point::new(w - MARGIN + 2, y + h - 1), 1);
             }
@@ -242,7 +291,7 @@ impl App {
         }
         self.screen.para(
             y + 4,
-            self.screen.size().y,
+            bottom,
             GlyphStyle::Small,
             "Levels for 2 and 5 are inferred from the ADC at 1.5 V; the scale is unverified. Other pins can't be read. The output level can't be set from here.",
         );

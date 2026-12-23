@@ -9,7 +9,7 @@ pub const SETTINGS_VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub version: u32,
-    /// 0 = System, 1 = GPIO, 2 = UART.
+    /// 0 = System, 1 = GPIO, 2 = UART, 3 = Trends (0.2 opens System for it).
     pub last_tab: u8,
 }
 

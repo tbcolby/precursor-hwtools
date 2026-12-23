@@ -7,18 +7,20 @@ use precursor_appkit_core::keys::Key;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     System,
+    Trends,
     Gpio,
     Uart,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::System, Tab::Gpio, Tab::Uart];
+    pub const ALL: [Tab; 4] = [Tab::System, Tab::Trends, Tab::Gpio, Tab::Uart];
 
     pub fn index(self) -> u8 {
         match self {
             Tab::System => 0,
             Tab::Gpio => 1,
             Tab::Uart => 2,
+            Tab::Trends => 3,
         }
     }
 
@@ -26,6 +28,7 @@ impl Tab {
         match i {
             1 => Tab::Gpio,
             2 => Tab::Uart,
+            3 => Tab::Trends,
             _ => Tab::System,
         }
     }
@@ -33,12 +36,17 @@ impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Tab::System => "System",
+            Tab::Trends => "Trends",
             Tab::Gpio => "GPIO",
             Tab::Uart => "UART mux",
         }
     }
 
-    fn step(self, d: i8) -> Tab { Tab::from_index(((self.index() as i8 + d).rem_euclid(3)) as u8) }
+    /// The next (`by` 1) or previous (`by` 3) tab, going round.
+    fn step(self, by: usize) -> Tab {
+        let at = Tab::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Tab::ALL[(at + by) % Tab::ALL.len()]
+    }
 }
 
 /// Where the UART output is routed (llio `UartType`).
@@ -196,11 +204,12 @@ impl HwApp {
             Key::F(2) => return self.set_tab(Tab::Gpio),
             Key::F(3) => return self.set_tab(Tab::Uart),
             Key::Right => return self.set_tab(self.tab.step(1)),
-            Key::Left => return self.set_tab(self.tab.step(-1)),
+            Key::Left => return self.set_tab(self.tab.step(3)),
             _ => {}
         }
         match self.tab {
             Tab::System => self.key_system(key),
+            Tab::Trends => Vec::new(),
             Tab::Gpio => self.key_gpio(key),
             Tab::Uart => self.key_uart(key),
         }

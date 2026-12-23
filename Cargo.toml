@@ -1,6 +1,6 @@
 [package]
 name = "hwtools"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["Tyler Colby"]
 edition = "2021"
 description = "Hardware readouts for Precursor: battery, EC, SoC, ADC, GPIO and UART mux, read-only until you confirm a write"

@@ -6,7 +6,7 @@ Precursor is open hardware, so you can audit the schematic. Reading what it is d
 
 **It reads by default and writes only when you say so.** The System tab and the GPIO tab only read. The two things that can change hardware (GPIO pin direction, UART routing) each ask first, say what the consequence is, and are set to the safe default (pins to input, UART to Log) when you leave the app or switch to another one. Nothing is written when the app starts, on a timer, or from stored settings.
 
-Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet. In Renode the COM service stubs most readings, so the numbers there are placeholders; the app is only meaningful on a real device.
+Version 0.3. Not tested on a real device. It was run on Xous in an emulator, where the readings are placeholders; the app is only meaningful on real hardware.
 
 ## Tabs
 
@@ -23,6 +23,12 @@ Refreshed every 2 seconds while the app is in front (nothing ticks in the backgr
 The SoC DNA is a unique device identifier, so it is masked (`************cdef`) until you press `d`. EC and SoC version values and the DNA do not change while the app runs: they are read once and again on `r`, not every 2 seconds.
 
 Temperature uses the same scale as the `sensors` command of `shellchat`; the accelerometer row (`Accel`) shows raw counts. Neither is calibrated.
+
+### Trends (read-only)
+
+Battery current, battery voltage and chip temperature over the last five minutes that the app was in front, one reading every 2 seconds, with the lowest and highest. A gap means the app was in the background. Each graph fits its own readings but never magnifies less than 40 mA, 40 mV or 6 C, so jitter in the last digit stays small.
+
+After 20 seconds it also says how long the battery lasts at the average draw of those readings: the charge the gauge reports divided by the current. It is an estimate, and the draw changes with what the device is doing. Nothing is stored.
 
 ### GPIO (read-only until you confirm)
 
@@ -75,7 +81,7 @@ Dictionary `hwtools`, key `settings`: a versioned JSON record `{ "version": 1, "
 
 ## Layout
 
-- `core/` (`hwtools-core`): `app.rs` (keys to hardware-write effects, confirmations, restore), `convert.rs` (readout text), `settings.rs`. No Xous dependencies; 30 host tests, including that no key sequence writes without a confirmation.
+- `core/` (`hwtools-core`): `app.rs` (keys to hardware-write effects, confirmations, restore), `convert.rs` (readout text), `history.rs` (trends), `settings.rs`. No Xous dependencies; 33 host tests, including that no key sequence writes without a confirmation.
 - `src/hw.rs`: the only file that calls `com` and `llio`; `src/app.rs` performs effects and draws; `src/main.rs` routes messages and runs the refresh pump (stopped in the background).
 - `manifest-fragment.json`: the `hwtools` entry for `apps/manifest.json`. `capture.py`: Renode sequence (unrun; it cancels every confirmation).
 
