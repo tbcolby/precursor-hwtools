@@ -37,9 +37,8 @@ impl Hw {
         s.temp_raw = self.llio.adc_temperature().ok();
         s.vccint_raw = self.llio.adc_vccint().ok();
         s.vccaux_raw = self.llio.adc_vccaux().ok();
-        if let Ok((x, y, z, _id)) = self.com.gyro_read_blocking() {
-            s.gyro = Some((x as i16, y as i16, z as i16));
-        }
+        // Called "gyro" upstream; the part is an accelerometer.
+        s.gyro = self.com.gyro_read_blocking().ok().map(|(x, y, z, _id)| (x as i16, y as i16, z as i16));
     }
 
     /// The two ADC-capable GPIO pins (read-only).

@@ -41,8 +41,9 @@ pub fn gpio_level(raw: u16) -> bool { raw >= gpio_threshold_raw() }
 
 pub fn vbus_mv(raw: u16) -> u32 { raw as u32 * 503 / 100 }
 
-/// Die temperature in whole degrees Celsius.
-pub fn temp_c(raw: u16) -> i32 { raw as i32 * 504 / 4096 - 273 }
+/// Die temperature in whole degrees Celsius, rounded. The scale is the one
+/// `shellchat`'s `sensors` command uses (0.12304 C per count from -273.15 C).
+pub fn temp_c(raw: u16) -> i32 { (raw as i32 * 12_304 - 27_315_000 + 50_000).div_euclid(100_000) }
 
 /// VCCINT / VCCAUX in millivolts (3 V full scale, 12 bit).
 pub fn rail_mv(raw: u16) -> u32 { raw as u32 * 3000 / 4096 }
@@ -124,7 +125,7 @@ pub fn system_sections(s: &Snapshot, reveal_dna: bool) -> Vec<Section> {
                 ("Temp", or_na(s.temp_raw, |r| format!("{} C", temp_c(r)))),
                 ("VccInt", or_na(s.vccint_raw, |r| volts(rail_mv(r)))),
                 ("VccAux", or_na(s.vccaux_raw, |r| volts(rail_mv(r)))),
-                ("Gyro", or_na(s.gyro, |(x, y, z)| format!("{x} {y} {z}"))),
+                ("Accel", or_na(s.gyro, |(x, y, z)| format!("{x} {y} {z}"))),
             ],
         },
     ]

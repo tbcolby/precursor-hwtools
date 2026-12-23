@@ -145,12 +145,12 @@ impl App {
             .collect();
         let top = self.screen.header(&tabs.join(" "));
         let hint = if self.core.confirm.is_some() {
-            "⏎ do it · ⌫ cancel"
+            "⏎ do it · Backspace cancel"
         } else {
             match self.core.tab {
-                Tab::System => "←→/F1-F3 tab · r refresh · d DNA · ⌫ quit",
-                Tab::Gpio => "↑↓ pin · o output… · i input · ⌫ quit",
-                Tab::Uart => "k kernel… · l log… · a app… · ⌫ quit",
+                Tab::System => "←→ tab · r refresh · d show DNA · F4 quit",
+                Tab::Gpio => "←→ tab · ↑↓ pin · o output... · i input · F4 quit",
+                Tab::Uart => "←→ tab · k kernel · l log · a app · F4 quit",
             }
         };
         let mut bottom = self.screen.footer(hint);
@@ -218,7 +218,7 @@ impl App {
         let w = self.screen.size().x;
         let h = self.screen.line_height(GlyphStyle::Monospace) + 2;
         let mut y = self.screen.para(top, top + 40, GlyphStyle::Small, "Read-only until you press o and confirm. Pins 2 and 5 can be read (ADC).");
-        self.screen.text_in(Point::new(MARGIN, y), Point::new(w - MARGIN, y + h), GlyphStyle::Monospace, "  pin dir  level   ADC");
+        self.screen.text_in(Point::new(MARGIN, y), Point::new(w - MARGIN, y + h), GlyphStyle::Monospace, "  pin dir   level ADC");
         y += h;
         for pin in 0..8u8 {
             let out = self.core.out_mask >> pin & 1 == 1;
@@ -232,7 +232,7 @@ impl App {
                 (2 | 5, None) => ("?".into(), "N/A".into()),
                 _ => ("-".into(), "-".into()),
             };
-            let marker = if pin == self.core.selected_pin { "▸" } else { " " };
+            let marker = if pin == self.core.selected_pin { ">" } else { " " };
             let text = format!("{marker} {pin}   {}   {level}     {adc}", if out { "OUT" } else { "in " });
             self.screen.text_in(Point::new(MARGIN, y), Point::new(w - MARGIN, y + h), GlyphStyle::Monospace, &text);
             if pin == self.core.selected_pin {

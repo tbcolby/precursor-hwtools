@@ -131,8 +131,9 @@ impl HwApp {
         }
     }
 
-    /// The effects that put the hardware back to the state it was in before this app
-    /// changed it: all GPIO pins to input, the UART mux back to Log. Empty when this
+    /// The effects that put the hardware back to its safe default: all GPIO pins to
+    /// input, the UART mux to Log. That is not always what was set before this app
+    /// ran, which `llio` can't tell us. Empty when this
     /// app changed nothing. Call on leaving and when going to the background.
     pub fn restore(&mut self) -> Vec<Effect> {
         let mut out = Vec::new();

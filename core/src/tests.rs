@@ -308,7 +308,11 @@ fn gpio_threshold_matches_the_displayed_voltage() {
 #[test]
 fn conversions() {
     assert_eq!(vbus_mv(1000), 5030);
-    assert_eq!(temp_c(2400), 2400 * 504 / 4096 - 273);
+    // 0.12304 * raw - 273.15, rounded: 22.146, 31.74 (used to read 31), -0.05, -273.15.
+    assert_eq!(temp_c(2400), 22);
+    assert_eq!(temp_c(2478), 32);
+    assert_eq!(temp_c(2219), 0);
+    assert_eq!(temp_c(0), -273);
     assert_eq!(rail_mv(4095), 2999);
     assert_eq!(rail_mv(0), 0);
     assert_eq!(volts(3987), "3.98 V");
@@ -392,7 +396,7 @@ fn full_snapshot_text() {
     assert_eq!(find(&r, "SoC"), "v0.9.12 (1234abcd)");
     assert_eq!(find(&r, "DNA"), "************cdef");
     assert_eq!(find(&r, "VBUS"), "5.03 V");
-    assert_eq!(find(&r, "Gyro"), "-3 4 1000");
+    assert_eq!(find(&r, "Accel"), "-3 4 1000");
     assert_eq!(find(&rows(&s, true), "DNA"), "0123456789abcdef");
 }
 

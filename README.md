@@ -4,7 +4,7 @@
 
 Precursor is open hardware, so you can audit the schematic. Reading what it is doing right now is the runtime half of that: this app shows measurements, not intentions.
 
-**It reads by default and writes only when you say so.** The System tab and the GPIO tab only read. The two things that can change hardware (GPIO pin direction, UART routing) each ask first, say what the consequence is, and are put back when you leave the app or switch to another one. Nothing is written when the app starts, on a timer, or from stored settings.
+**It reads by default and writes only when you say so.** The System tab and the GPIO tab only read. The two things that can change hardware (GPIO pin direction, UART routing) each ask first, say what the consequence is, and are set to the safe default (pins to input, UART to Log) when you leave the app or switch to another one. Nothing is written when the app starts, on a timer, or from stored settings.
 
 Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet. In Renode the COM service stubs most readings, so the numbers there are placeholders; the app is only meaningful on a real device.
 
@@ -22,7 +22,7 @@ Refreshed every 2 seconds while the app is in front (nothing ticks in the backgr
 
 The SoC DNA is a unique device identifier, so it is masked (`************cdef`) until you press `d`. EC and SoC version values and the DNA do not change while the app runs: they are read once and again on `r`, not every 2 seconds.
 
-Temperature and accelerometer values are raw conversions, not calibrated.
+Temperature uses the same scale as the `sensors` command of `shellchat`; the accelerometer row (`Accel`) shows raw counts. Neither is calibrated.
 
 ### GPIO (read-only until you confirm)
 
@@ -50,7 +50,7 @@ The `∴` menu key belongs to the OS and is not used.
 |---|---|
 | F1 / F2 / F3 | System / GPIO / UART mux tab |
 | Left / Right | previous / next tab |
-| Backspace, F4 or `q` | quit (puts GPIO and UART back first); on a confirmation, Backspace or F4 cancels instead |
+| Backspace, F4 or `q` | quit (sets pins to input and UART to Log first, if this app changed them); on a confirmation, Backspace or F4 cancels instead |
 | System: `r` or Enter | refresh everything |
 | System: `d` | show or mask the SoC DNA |
 | GPIO: `0`-`7`, Up/Down | select a pin (never changes it) |
